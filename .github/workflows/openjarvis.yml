@@ -1,13 +1,15 @@
 name: OpenJarvis build and publish
 on:
   push:
-    branches: [poc/openjarvis, main]
+    branches: [main, poc/openjarvis]
     paths: ['.github/workflows/openjarvis.yml']
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -48,28 +50,19 @@ jobs:
             -H "Authorization: Bearer $OPENJARVIS_API_KEY" "$url" | python3 -m json.tool
           code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
           [[ "$code" == 401 || "$code" == 403 ]]
-      - name: Publish tested image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push --platform linux/amd64 "$IMAGE"
-          docker logout ghcr.io
-      - if: always() && !cancelled()
-        name: Start Ollama and fetch a small model
+      - name: Start Ollama and fetch a small model
         run: |
           docker network create oj-test
           docker run -d --name ollama --network oj-test ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee
           timeout 90 bash -c 'until docker exec ollama ollama list; do sleep 2; done'
           docker exec ollama ollama pull qwen2.5:0.5b > /tmp/model.log 2>&1 || { tail -c 500 /tmp/model.log; exit 1; }
-      - if: always() && !cancelled()
-        name: Test model discovery, inference and restart
+      - name: Test model discovery, inference and restart
         run: |
           set -eo pipefail
           export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
           echo "::add-mask::$OPENJARVIS_API_KEY"
           sudo install -d -o 10001 -g 10001 -m 700 "$RUNNER_TEMP/home-oj"
-          docker rm -f oj || true
+          docker rm -f oj
           docker run -d --name oj --network oj-test -p 127.0.0.1:18080:8000 \
             -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
             -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
@@ -90,3 +83,26 @@ jobs:
           docker restart oj
           models
           docker exec oj test -f /home/openjarvis/test-marker
+      - name: Publish tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push --platform linux/amd64 "$IMAGE"
+          docker logout ghcr.io
+  verify:
+    needs: publish
+    if: always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pull template image anonymously
+        run: |
+          image=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("templates/openjarvis.xml").findtext("Repository"))')
+          mkdir "$RUNNER_TEMP/anonymous"
+          docker --config "$RUNNER_TEMP/anonymous" pull "$image"
+          
+          docker image inspect "$image" --format '{{.Architecture}}' | grep -Fx amd64
