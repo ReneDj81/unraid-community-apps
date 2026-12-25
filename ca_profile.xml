@@ -1,0 +1,26 @@
+<CommunityApplications>
+  <!-- Required. This file is about you, not about your apps. Say who you are and what you like to share. Markdown supported. -->
+  <Profile>
+    Hi, I'm YOUR_NAME. I'm an Unraid user sharing what I think the community would find useful.
+  </Profile>
+
+  <!-- Any picture that represents you, such as a photo of yourself or a logo. Change icon.svg to the name of your file. -->
+  <Icon>https://raw.githubusercontent.com/YOUR_GITHUB_USERNAME/YOUR_REPO_NAME/main/icon.svg</Icon>
+
+  <!-- Everything below is optional. To use a line, remove the comment marks around it. -->
+
+  <!-- Your own web page, if you have one -->
+  <!-- <WebPage>https://YOUR_WEBSITE</WebPage> -->
+
+  <!-- Support links -->
+  <!-- <Forum>https://forums.unraid.net/topic/YOUR_SUPPORT_TOPIC</Forum> -->
+  <!-- <Discord>https://discord.gg/YOUR_INVITE_CODE</Discord> -->
+
+  <!-- Donation link, and the short text shown with it -->
+  <!-- <DonateLink>https://github.com/sponsors/YOUR_GITHUB_USERNAME</DonateLink> -->
+  <!-- <DonateText>Support this project</DonateText> -->
+
+  <!-- Pictures and YouTube videos. Repeat a tag to add more. -->
+  <!-- <Photo>https://raw.githubusercontent.com/YOUR_GITHUB_USERNAME/YOUR_REPO_NAME/main/photo.jpg</Photo> -->
+  <!-- <Video>https://www.youtube.com/watch?v=YOUR_YOUTUBE_VIDEO_ID</Video> -->
+</CommunityApplications>
