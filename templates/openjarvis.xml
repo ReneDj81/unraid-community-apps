@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>OpenJarvis</Name>
+  <Repository>ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r2</Repository>
+  <Project>https://github.com/open-jarvis/OpenJarvis</Project>
+  <Support>https://github.com/ReneDj81/unraid-community-apps/issues</Support>
+  <Icon>https://raw.githubusercontent.com/open-jarvis/OpenJarvis/3bc26e6ecc0f74b7c1219700566c06150f0dc733/frontend/public/apple-touch-icon.png</Icon>
+  <Overview>Run OpenJarvis with local Ollama models or the OpenAI API (cloud). Unofficial AMD64 build. Choose one provider and fill only its connection field. A separate local access key is generated on first start. Keep HTTP on a trusted network.</Overview>
+  <Requires>Ollama with a downloaded model OR an OpenAI API key with API billing. Use an empty, dedicated appdata directory.</Requires>
+  <Category>Productivity:</Category>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <Config Name="HTTP port" Target="8000" Default="18080" Mode="tcp" Description="API and frontend" Type="Port" Display="always" Required="true" Mask="false">18080</Config>
+  <Config Name="Persistent home" Target="/home/openjarvis" Default="/mnt/user/appdata/openjarvis" Mode="rw" Description="Use a dedicated empty directory. First start assigns UID/GID 10001 and mode 0700." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/openjarvis</Config>
+  <Config Name="Provider" Target="OPENJARVIS_ENGINE_DEFAULT" Default="ollama|cloud" Mode="" Description="ollama = local Ollama server. cloud = OpenAI API, no Ollama required." Type="Variable" Display="always" Required="true" Mask="false">ollama</Config>
+  <Config Name="Model" Target="OJ_MODEL" Default="" Mode="" Description="Optional. Leave blank for Ollama discovery or gpt-4o-mini in cloud mode. Otherwise enter a model ID." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="OpenAI API key (cloud only)" Target="OPENAI_API_KEY" Default="" Mode="" Description="Required for cloud. Get a key from platform.openai.com/api-keys. API usage is billed separately. Stored in the local Docker configuration." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Ollama URL (ollama only)" Target="OLLAMA_HOST" Default="" Mode="" Description="Required for ollama. Use a URL reachable from Docker, e.g. http://ollama:11434 on a shared custom network." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="OpenJarvis access key (optional)" Target="OPENJARVIS_API_KEY" Default="" Mode="" Description="Leave blank to generate a persistent private key. Read it in the container console with cat /home/openjarvis/.openjarvis-api-key. Never reuse your OpenAI key." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+</Container>

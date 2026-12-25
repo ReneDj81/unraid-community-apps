@@ -1,0 +1,135 @@
+name: OpenJarvis build and publish
+on:
+  push:
+    branches: [main, poc/openjarvis]
+    paths: ['.github/workflows/openjarvis.yml', 'openjarvis/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r4
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: packaging
+          persist-credentials: false
+      - name: Build upstream image
+        run: |
+          docker build -t "$IMAGE" -f - packaging/openjarvis <<'EOF'
+          FROM ghcr.io/renedj81/openjarvis@sha256:92e2e6ff7494017a60579b82efd27467a7df7b3520eb97eedaac0dcce0afb54d
+          COPY start.py /usr/share/doc/openjarvis/start.py
+          USER root
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/server/routes.py"); s=p.read_text(); old="        if not is_cloud_model(m)"; assert s.count(old)==1; p.write_text(s.replace(old,"        if _engine_key_for_model(engine, m) == \"cloud\"\n        or not is_cloud_model(m)"))'
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/engine/cloud.py"); s=p.read_text(); old="            models.extend(_OPENAI_MODELS)"; assert s.count(old)==1; p.write_text(s.replace(old,"            if not hasattr(self, \"_unraid_openai_models\"):\n                try:\n                    import re\n                    rows = self._openai_client.with_options(timeout=8, max_retries=0).models.list()\n                    self._unraid_openai_models = sorted({m.id for m in rows if re.match(r\"^(gpt-[0-9]|o[134](?:-|$))\", m.id) and not any(x in m.id.lower() for x in (\"audio\", \"realtime\", \"transcribe\", \"tts\", \"image\", \"embedding\", \"search\", \"codex\", \"deep-research\", \"instruct\"))})\n                except Exception:\n                    self._unraid_openai_models = list(_OPENAI_MODELS)\n            models.extend(self._unraid_openai_models)"))'
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/engine/nim.py"); s=p.read_text(); old="    def health(self) -> bool:\n"; assert s.count(old)==1; p.write_text(s.replace(old,old+"        if self.is_cloud and not self._api_key:\n            return False\n"))'
+          ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
+          CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+          LABEL org.opencontainers.image.source="https://github.com/ReneDj81/unraid-community-apps" \
+                org.opencontainers.image.revision="3bc26e6ecc0f74b7c1219700566c06150f0dc733" \
+                org.opencontainers.image.description="Unofficial OpenJarvis build for Unraid"
+          EOF
+      - name: Test cloud mode without Ollama or paid requests
+        run: |
+          docker network create --internal mock-net
+          docker run -d --name mock --network mock-net -v "$PWD/packaging/openjarvis/mock.py:/mock.py:ro" --entrypoint python3 "$IMAGE" /mock.py
+          mkdir "$RUNNER_TEMP/cloud"
+          start_cloud() {
+            docker run -d --name cloud --network mock-net -v "$RUNNER_TEMP/cloud:/home/openjarvis" \
+              -e OPENJARVIS_ENGINE_DEFAULT=cloud -e OPENAI_API_KEY=sk-local-test \
+              -e OPENAI_BASE_URL=http://mock:8080/v1 "$IMAGE"
+          }
+          trap 'docker logs --tail 30 cloud; docker logs --tail 10 mock' ERR
+          start_cloud
+          timeout 90 bash -c 'until docker exec cloud test -s /home/openjarvis/.openjarvis-api-key; do sleep 2; done'
+          key=$(sudo cat "$RUNNER_TEMP/cloud/.openjarvis-api-key")
+          echo "::add-mask::$key"
+          test "${#key}" = 64
+          test "$(sudo stat -c '%u:%g:%a' "$RUNNER_TEMP/cloud/.openjarvis-api-key")" = 10001:10001:600
+          docker exec cloud python3 -c 'import socket,time
+          for i in range(90):
+              try:
+                  socket.create_connection(("127.0.0.1",8000),1).close()
+                  break
+              except OSError: time.sleep(1)'
+          docker exec cloud python3 -c 'import urllib.request as u,json,pathlib
+          token=pathlib.Path("/home/openjarvis/.openjarvis-api-key").read_text().strip()
+          data=dict(model="gpt-4o-mini",messages=[dict(role="user",content="Hello")],stream=False)
+          req=u.Request("http://127.0.0.1:8000/v1/chat/completions",json.dumps(data).encode(),{"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+          assert "mock-success" in u.urlopen(req,timeout=60).read().decode()'
+          docker exec cloud python3 -c 'import urllib.request as u,json,pathlib
+          token=pathlib.Path("/home/openjarvis/.openjarvis-api-key").read_text().strip()
+          req=u.Request("http://127.0.0.1:8000/v1/models",headers={"Authorization":"Bearer "+token})
+          ids=[m["id"] for m in json.load(u.urlopen(req,timeout=30))["data"]]
+          assert "gpt-4o-mini" in ids, ids'
+          docker rm -f cloud
+          start_cloud
+          sleep 5
+          test "$(sudo cat "$RUNNER_TEMP/cloud/.openjarvis-api-key")" = "$key"
+          test "$(docker inspect -f '{{.State.Running}}' cloud)" = true
+      - name: Start Ollama and fetch a small model
+        run: |
+          docker network create oj-test
+          docker run -d --name ollama --network oj-test ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee
+          timeout 90 bash -c 'until docker exec ollama ollama list; do sleep 2; done'
+          docker exec ollama ollama pull qwen2.5:0.5b > /tmp/model.log 2>&1 || { tail -c 500 /tmp/model.log; exit 1; }
+      - name: Test model discovery, inference and restart
+        run: |
+          set -eo pipefail
+          export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$OPENJARVIS_API_KEY"
+          mkdir -p "$RUNNER_TEMP/home-oj"
+          docker run -d --name oj --network oj-test -p 127.0.0.1:18080:8000 \
+            -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
+            -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
+            -e OLLAMA_HOST=http://ollama:11434 "$IMAGE"
+          trap 'docker logs --tail 40 oj; docker logs --tail 15 ollama' ERR
+          api=http://127.0.0.1:18080/v1
+          auth="Authorization: Bearer $OPENJARVIS_API_KEY"
+          models() {
+            curl --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 -fsS -H "$auth" "$api/models" | tee /tmp/models.json
+            grep -q 'qwen2.5:0.5b' /tmp/models.json
+          }
+          models
+          url="$api/models"
+          test "$(docker exec oj awk '/^Uid:/{print $2}' /proc/1/status)" = 10001
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+          [[ "$code" == 401 || "$code" == 403 ]]
+          curl --fail-with-body --max-time 180 -sS -H "$auth" -H 'Content-Type: application/json' \
+            -d '{"model":"qwen2.5:0.5b","messages":[{"role":"user","content":"Say hello."}],"max_tokens":24,"stream":false}' \
+            "$api/chat/completions" | tee /tmp/chat.json
+          jq -e '.choices[0].message.content | strings | length > 0' /tmp/chat.json
+          docker exec oj touch /home/openjarvis/test-marker
+          docker restart oj
+          models
+          docker exec oj test -f /home/openjarvis/test-marker
+      - name: Publish tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push --platform linux/amd64 "$IMAGE"
+          docker logout ghcr.io
+  verify:
+    needs: publish
+    if: always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pull template image anonymously
+        run: |
+          image=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("templates/openjarvis.xml").findtext("Repository"))')
+          mkdir "$RUNNER_TEMP/anonymous"
+          docker --config "$RUNNER_TEMP/anonymous" pull "$image"
+          
+          docker image inspect "$image" --format '{{.Architecture}}' | grep -Fx amd64
