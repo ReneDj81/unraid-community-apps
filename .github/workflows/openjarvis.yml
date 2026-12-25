@@ -2,19 +2,18 @@ name: OpenJarvis build and publish
 on:
   push:
     branches: [main, poc/openjarvis]
-    paths: ['.github/workflows/openjarvis.yml']
+    paths: ['.github/workflows/openjarvis.yml', 'openjarvis/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f
+      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r2
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -23,14 +22,22 @@ jobs:
           repository: open-jarvis/OpenJarvis
           ref: 3bc26e6ecc0f74b7c1219700566c06150f0dc733
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: packaging
+          persist-credentials: false
       - name: Build upstream image
         run: |
           mkdir -p "$RUNNER_TEMP/notices"
           cp LICENSE NOTICE* "$RUNNER_TEMP/notices/" 2>/dev/null || test -s "$RUNNER_TEMP/notices/LICENSE"
           docker build -f deploy/docker/Dockerfile -t oj-upstream .
+          cp packaging/openjarvis/start.py "$RUNNER_TEMP/notices/"
           docker build -t "$IMAGE" -f - "$RUNNER_TEMP/notices" <<'EOF'
           FROM oj-upstream
           COPY . /usr/share/doc/openjarvis/
+          USER root
+          ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
+          CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
           LABEL org.opencontainers.image.source="https://github.com/ReneDj81/unraid-community-apps" \
                 org.opencontainers.image.revision="3bc26e6ecc0f74b7c1219700566c06150f0dc733" \
                 org.opencontainers.image.description="Unofficial OpenJarvis build for Unraid"
@@ -39,7 +46,7 @@ jobs:
         run: |
           export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
           echo "::add-mask::$OPENJARVIS_API_KEY"
-          sudo install -d -o 10001 -g 10001 -m 700 "$RUNNER_TEMP/home-oj"
+          mkdir "$RUNNER_TEMP/home-oj"
           docker run -d --name oj -p 127.0.0.1:18080:8000 \
             -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
             -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
@@ -48,8 +55,42 @@ jobs:
           url=http://127.0.0.1:18080/v1/models
           curl --retry 20 --retry-delay 3 --retry-all-errors -fsS --max-time 10 \
             -H "Authorization: Bearer $OPENJARVIS_API_KEY" "$url" | python3 -m json.tool
+          test "$(docker exec oj awk '/^Uid:/{print $2}' /proc/1/status)" = 10001
           code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
           [[ "$code" == 401 || "$code" == 403 ]]
+      - name: Test cloud mode without Ollama or paid requests
+        run: |
+          docker network create --internal mock-net
+          docker run -d --name mock --network mock-net -v "$PWD/packaging/openjarvis/mock.py:/mock.py:ro" --entrypoint python3 "$IMAGE" /mock.py
+          mkdir "$RUNNER_TEMP/cloud"
+          start_cloud() {
+            docker run -d --name cloud --network mock-net -v "$RUNNER_TEMP/cloud:/home/openjarvis" \
+              -e OPENJARVIS_ENGINE_DEFAULT=cloud -e OPENAI_API_KEY=sk-local-test \
+              -e OPENAI_BASE_URL=http://mock:8080/v1 "$IMAGE"
+          }
+          trap 'docker logs --tail 30 cloud; docker logs --tail 10 mock' ERR
+          start_cloud
+          timeout 90 bash -c 'until docker exec cloud test -s /home/openjarvis/.openjarvis-api-key; do sleep 2; done'
+          key=$(sudo cat "$RUNNER_TEMP/cloud/.openjarvis-api-key")
+          echo "::add-mask::$key"
+          test "${#key}" = 64
+          test "$(sudo stat -c '%u:%g:%a' "$RUNNER_TEMP/cloud/.openjarvis-api-key")" = 10001:10001:600
+          docker exec cloud python3 -c 'import socket,time
+          for i in range(90):
+              try:
+                  socket.create_connection(("127.0.0.1",8000),1).close()
+                  break
+              except OSError: time.sleep(1)'
+          docker exec cloud python3 -c 'import urllib.request as u,json,pathlib
+          token=pathlib.Path("/home/openjarvis/.openjarvis-api-key").read_text().strip()
+          data=dict(model="gpt-4o-mini",messages=[dict(role="user",content="Hello")],stream=False)
+          req=u.Request("http://127.0.0.1:8000/v1/chat/completions",json.dumps(data).encode(),{"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+          assert "mock-success" in u.urlopen(req,timeout=60).read().decode()'
+          docker rm -f cloud
+          start_cloud
+          sleep 5
+          test "$(sudo cat "$RUNNER_TEMP/cloud/.openjarvis-api-key")" = "$key"
+          test "$(docker inspect -f '{{.State.Running}}' cloud)" = true
       - name: Start Ollama and fetch a small model
         run: |
           docker network create oj-test
