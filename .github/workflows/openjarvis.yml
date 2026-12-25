@@ -19,22 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          repository: open-jarvis/OpenJarvis
-          ref: 3bc26e6ecc0f74b7c1219700566c06150f0dc733
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
           path: packaging
           persist-credentials: false
       - name: Build upstream image
         run: |
-          mkdir -p "$RUNNER_TEMP/notices"
-          cp LICENSE NOTICE* "$RUNNER_TEMP/notices/" 2>/dev/null || test -s "$RUNNER_TEMP/notices/LICENSE"
-          docker build -f deploy/docker/Dockerfile -t oj-upstream .
-          cp packaging/openjarvis/start.py "$RUNNER_TEMP/notices/"
-          docker build -t "$IMAGE" -f - "$RUNNER_TEMP/notices" <<'EOF'
-          FROM oj-upstream
-          COPY . /usr/share/doc/openjarvis/
+          docker build -t "$IMAGE" -f - packaging/openjarvis <<'EOF'
+          FROM ghcr.io/renedj81/openjarvis@sha256:92e2e6ff7494017a60579b82efd27467a7df7b3520eb97eedaac0dcce0afb54d
+          COPY start.py /usr/share/doc/openjarvis/start.py
           USER root
           ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
           CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
@@ -42,22 +33,6 @@ jobs:
                 org.opencontainers.image.revision="3bc26e6ecc0f74b7c1219700566c06150f0dc733" \
                 org.opencontainers.image.description="Unofficial OpenJarvis build for Unraid"
           EOF
-      - name: Check startup and API authentication
-        run: |
-          export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
-          echo "::add-mask::$OPENJARVIS_API_KEY"
-          mkdir "$RUNNER_TEMP/home-oj"
-          docker run -d --name oj -p 127.0.0.1:18080:8000 \
-            -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
-            -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
-            -e OLLAMA_HOST=http://ollama:11434 "$IMAGE"
-          trap 'docker logs --tail 60 oj' ERR
-          url=http://127.0.0.1:18080/v1/models
-          curl --retry 20 --retry-delay 3 --retry-all-errors -fsS --max-time 10 \
-            -H "Authorization: Bearer $OPENJARVIS_API_KEY" "$url" | python3 -m json.tool
-          test "$(docker exec oj awk '/^Uid:/{print $2}' /proc/1/status)" = 10001
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
-          [[ "$code" == 401 || "$code" == 403 ]]
       - name: Test cloud mode without Ollama or paid requests
         run: |
           docker network create --internal mock-net
@@ -102,8 +77,7 @@ jobs:
           set -eo pipefail
           export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
           echo "::add-mask::$OPENJARVIS_API_KEY"
-          sudo install -d -o 10001 -g 10001 -m 700 "$RUNNER_TEMP/home-oj"
-          docker rm -f oj
+          mkdir -p "$RUNNER_TEMP/home-oj"
           docker run -d --name oj --network oj-test -p 127.0.0.1:18080:8000 \
             -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
             -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
@@ -116,6 +90,10 @@ jobs:
             grep -q 'qwen2.5:0.5b' /tmp/models.json
           }
           models
+          url="$api/models"
+          test "$(docker exec oj awk '/^Uid:/{print $2}' /proc/1/status)" = 10001
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+          [[ "$code" == 401 || "$code" == 403 ]]
           curl --fail-with-body --max-time 180 -sS -H "$auth" -H 'Content-Type: application/json' \
             -d '{"model":"qwen2.5:0.5b","messages":[{"role":"user","content":"Say hello."}],"max_tokens":24,"stream":false}' \
             "$api/chat/completions" | tee /tmp/chat.json

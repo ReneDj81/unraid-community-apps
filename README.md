@@ -18,6 +18,20 @@ Based on the [Unraid starter](https://github.com/unraid/unraid-community-apps-st
 
 [Template](templates/openjarvis.xml) · [Upstream source](https://github.com/open-jarvis/OpenJarvis/tree/3bc26e6ecc0f74b7c1219700566c06150f0dc733) · [Apache 2.0](https://github.com/open-jarvis/OpenJarvis/blob/3bc26e6ecc0f74b7c1219700566c06150f0dc733/LICENSE)
 
-The dedicated OpenJarvis workflow builds the pinned upstream Dockerfile, adds license material and OCI metadata, then checks API authentication, Ollama inference and restart behavior before publishing to GHCR from main. Update the source revision, image tag and template together. A fresh runner pulls the template image anonymously. The upstream application is unmodified.
+The dedicated OpenJarvis workflow extends our digest-pinned upstream build (including its license) with a small initializer, then checks API authentication, Ollama inference and restart behavior before publishing to GHCR from main. Update the source revision, image tag and template together. A fresh runner pulls the template image anonymously. The upstream application is unmodified.
 
-Use a separate Ollama server with a model installed. Set OLLAMA_HOST to a URL reachable from Docker, never localhost for an external backend. Create a fresh appdata directory owned by 10001:10001 with mode 0700. Set a unique API key using `openssl rand -hex 32`. The masked field is stored locally in plain text. Restrict HTTP port 18080 to a trusted network. Verify model discovery, inference and persistence before relying on this build.
+### First start
+
+Select **cloud** and enter an [OpenAI API key](https://platform.openai.com/api-keys) for paid OpenAI inference. No Ollama URL is needed. The default cloud model is `gpt-4o-mini`. Requests leave the local network in cloud mode. For **ollama**, set a reachable Ollama URL and download a model on that server. Leave the other provider's field empty. Model IDs can be overridden with `OJ_MODEL`.
+
+Mount a dedicated empty directory at `/home/openjarvis`. The packaging entrypoint briefly runs as root to initialize it, then drops to UID/GID 10001 before generating secrets or running Jarvis. It refuses to reassign nonempty directories owned by another user. Home permissions are set to 0700. No recursive ownership changes are made. Container console sessions default to root.
+
+Leave the optional local access key blank. In the Unraid container console, run:
+
+```sh
+cat /home/openjarvis/.openjarvis-api-key
+```
+
+This generated key (0600) survives container replacement with the same mount. Use it as the Bearer token for the OpenJarvis API. An explicit `OPENJARVIS_API_KEY` overrides the file. Never use your provider key for local authentication. Masked environment variables are stored in the local Docker configuration. Protect your flash backups, appdata and Docker access. Keep HTTP on a trusted network or use TLS.
+
+CI uses an isolated mock for OpenAI and a real local Ollama model. No paid API request is made. The icon is served from the pinned upstream frontend.
