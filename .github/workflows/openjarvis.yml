@@ -13,7 +13,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r3
+      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r4
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -28,6 +28,8 @@ jobs:
           COPY start.py /usr/share/doc/openjarvis/start.py
           USER root
           RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/server/routes.py"); s=p.read_text(); old="        if not is_cloud_model(m)"; assert s.count(old)==1; p.write_text(s.replace(old,"        if _engine_key_for_model(engine, m) == \"cloud\"\n        or not is_cloud_model(m)"))'
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/engine/cloud.py"); s=p.read_text(); old="            models.extend(_OPENAI_MODELS)"; assert s.count(old)==1; p.write_text(s.replace(old,"            if not hasattr(self, \"_unraid_openai_models\"):\n                try:\n                    import re\n                    rows = self._openai_client.with_options(timeout=8, max_retries=0).models.list()\n                    self._unraid_openai_models = sorted({m.id for m in rows if re.match(r\"^(gpt-[0-9]|o[134](?:-|$))\", m.id) and not any(x in m.id.lower() for x in (\"audio\", \"realtime\", \"transcribe\", \"tts\", \"image\", \"embedding\", \"search\", \"codex\", \"deep-research\", \"instruct\"))})\n                except Exception:\n                    self._unraid_openai_models = list(_OPENAI_MODELS)\n            models.extend(self._unraid_openai_models)"))'
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/engine/nim.py"); s=p.read_text(); old="    def health(self) -> bool:\n"; assert s.count(old)==1; p.write_text(s.replace(old,old+"        if self.is_cloud and not self._api_key:\n            return False\n"))'
           ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
           CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
           LABEL org.opencontainers.image.source="https://github.com/ReneDj81/unraid-community-apps" \
