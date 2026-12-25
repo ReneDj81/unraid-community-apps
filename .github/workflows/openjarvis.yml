@@ -13,7 +13,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r2
+      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f-r3
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -26,6 +26,7 @@ jobs:
           docker build -t "$IMAGE" -f - packaging/openjarvis <<'EOF'
           FROM ghcr.io/renedj81/openjarvis@sha256:92e2e6ff7494017a60579b82efd27467a7df7b3520eb97eedaac0dcce0afb54d
           COPY start.py /usr/share/doc/openjarvis/start.py
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/server/routes.py"); s=p.read_text(); old="        if not is_cloud_model(m)"; assert s.count(old)==1; p.write_text(s.replace(old,"        if _engine_key_for_model(engine, m) == \"cloud\"\n        or not is_cloud_model(m)"))'
           USER root
           ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
           CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
@@ -61,6 +62,11 @@ jobs:
           data=dict(model="gpt-4o-mini",messages=[dict(role="user",content="Hello")],stream=False)
           req=u.Request("http://127.0.0.1:8000/v1/chat/completions",json.dumps(data).encode(),{"Authorization":"Bearer "+token,"Content-Type":"application/json"})
           assert "mock-success" in u.urlopen(req,timeout=60).read().decode()'
+          docker exec cloud python3 -c 'import urllib.request as u,json,pathlib
+          token=pathlib.Path("/home/openjarvis/.openjarvis-api-key").read_text().strip()
+          req=u.Request("http://127.0.0.1:8000/v1/models",headers={"Authorization":"Bearer "+token})
+          ids=[m["id"] for m in json.load(u.urlopen(req,timeout=30))["data"]]
+          assert "gpt-4o-mini" in ids, ids'
           docker rm -f cloud
           start_cloud
           sleep 5
