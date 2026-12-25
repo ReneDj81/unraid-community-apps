@@ -1,0 +1,57 @@
+name: OpenJarvis build and publish
+on:
+  push:
+    branches: [poc/openjarvis, main]
+    paths: ['.github/workflows/openjarvis.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: open-jarvis/OpenJarvis
+          ref: 3bc26e6ecc0f74b7c1219700566c06150f0dc733
+          persist-credentials: false
+      - name: Build upstream image
+        run: |
+          mkdir -p "$RUNNER_TEMP/notices"
+          cp LICENSE NOTICE* "$RUNNER_TEMP/notices/" 2>/dev/null || test -s "$RUNNER_TEMP/notices/LICENSE"
+          docker build -f deploy/docker/Dockerfile -t oj-upstream .
+          docker build -t "$IMAGE" -f - "$RUNNER_TEMP/notices" <<'EOF'
+          FROM oj-upstream
+          COPY . /usr/share/doc/openjarvis/
+          LABEL org.opencontainers.image.source="https://github.com/ReneDj81/unraid-community-apps" \
+                org.opencontainers.image.revision="3bc26e6ecc0f74b7c1219700566c06150f0dc733" \
+                org.opencontainers.image.description="Unofficial OpenJarvis build for Unraid"
+          EOF
+      - name: Check startup and API authentication
+        run: |
+          export OPENJARVIS_API_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$OPENJARVIS_API_KEY"
+          sudo install -d -o 10001 -g 10001 -m 700 "$RUNNER_TEMP/home-oj"
+          docker run -d --name oj -p 127.0.0.1:18080:8000 \
+            -v "$RUNNER_TEMP/home-oj:/home/openjarvis" \
+            -e OPENJARVIS_API_KEY -e OPENJARVIS_ENGINE_DEFAULT=ollama \
+            -e OLLAMA_HOST=http://ollama:11434 "$IMAGE"
+          trap 'docker logs --tail 60 oj' ERR
+          url=http://127.0.0.1:18080/v1/models
+          curl --retry 20 --retry-delay 3 --retry-all-errors -fsS --max-time 10 \
+            -H "Authorization: Bearer $OPENJARVIS_API_KEY" "$url" | python3 -m json.tool
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+          [[ "$code" == 401 || "$code" == 403 ]]
+      - name: Publish tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io

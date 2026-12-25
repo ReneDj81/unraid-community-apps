@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>OpenJarvis</Name>
-  <Repository>openjarvis-local:3bc26e6</Repository>
+  <Repository>ghcr.io/renedj81/openjarvis:sha-3bc26e6ecc0f</Repository>
   <Project>https://github.com/open-jarvis/OpenJarvis</Project>
   <Support>https://github.com/ReneDj81/unraid-community-apps/issues</Support>
-  <Overview>Experimental local build. Requires a separate Ollama server with a downloaded model and a writable home directory owned by 10001:10001. Set a unique API key. Keep the service on a trusted network.</Overview>
+  <Overview>Unofficial OpenJarvis build for x86-64. Requires a separate Ollama server with a downloaded model and a writable home directory owned by 10001:10001. Set a unique API key. Keep the service on a trusted network.</Overview>
   <Category>Productivity:</Category>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
