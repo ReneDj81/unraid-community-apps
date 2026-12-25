@@ -1,34 +1,15 @@
-# Community Apps Starter Template
+# Unraid Community Apps
 
-Use this repository as a GitHub template when you want a clean starting point for a new Community Apps submission repository.
+Docker templates maintained by [ReneDj81](https://github.com/ReneDj81) for Unraid Community Applications. No apps have been submitted yet.
 
-**Highly recommended:** keep all your templates in this one repository and submit it once. Do not make a separate repository and submission for each app.
+## Contributing
 
-## Quick Start
+Add one version 2 XML file per application under `templates/`. Prefer upstream images. Document ports, persistent paths and required settings. Never include credentials or private host details.
 
-1. Click **Use this template** on GitHub and create your own repository.
-2. Replace the placeholder values in `ca_profile.xml`, `templates/example-app.xml`, and `plugins/example-plugin.xml`.
-3. Replace `icon.svg` with any picture that represents you, such as a photo of yourself or a logo. If your file has a different name, such as `photo.jpg`, change the `<Icon>` link in `ca_profile.xml` to match.
-4. Keep one XML file per Docker app under `templates/`.
-5. Keep one XML wrapper per plugin under `plugins/`.
-6. Delete the example files you do not need.
-7. Commit and push your repository.
-8. Run **Validate** and **Scan** in the [Community Apps submit flow](https://ca.unraid.net/submit/new).
+Run `python3 scripts/validate.py` from the repository root. Test installation, restart, upgrade and data persistence on Unraid before opening a pull request. CI checks XML structure only. Before submission, run Validate and Scan in the [Unraid portal](https://ca.unraid.net/submit/new).
 
-## Starter Files
+## Support
 
-- `README.md`: onboarding notes for whoever maintains the repository.
-- `LICENSE`: starter MIT license text. Replace the placeholder copyright line.
-- `.gitignore`: keeps common OS junk out of the repo.
-- `icon.svg`: starter repository icon referenced by `ca_profile.xml`.
-- `ca_profile.xml`: tells the community who you are. It describes you, not your apps.
-- `templates/example-app.xml`: starter Docker application template.
-- `plugins/example-plugin.xml`: starter plugin wrapper.
+[Open an issue](https://github.com/ReneDj81/unraid-community-apps/issues) for template problems. Include the Unraid version, image tag and reproduction steps. Redact secrets from logs. Report application bugs upstream.
 
-## Submission Notes
-
-- Keep `ca_profile.xml` in the repository root.
-- Every Docker app entry needs a `<Repository>` tag.
-- Every plugin entry needs a `<PluginURL>` tag.
-- Every Docker app needs a `<Support>` or `<Project>` link. Every plugin needs a `<Support>` link.
-- Use an OSI-approved license before submitting.
+Based on the [Unraid starter](https://github.com/unraid/unraid-community-apps-starter). Templates are MIT licensed. Container images have their own licenses.
