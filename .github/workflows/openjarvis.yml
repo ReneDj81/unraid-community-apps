@@ -26,8 +26,8 @@ jobs:
           docker build -t "$IMAGE" -f - packaging/openjarvis <<'EOF'
           FROM ghcr.io/renedj81/openjarvis@sha256:92e2e6ff7494017a60579b82efd27467a7df7b3520eb97eedaac0dcce0afb54d
           COPY start.py /usr/share/doc/openjarvis/start.py
-          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/server/routes.py"); s=p.read_text(); old="        if not is_cloud_model(m)"; assert s.count(old)==1; p.write_text(s.replace(old,"        if _engine_key_for_model(engine, m) == \"cloud\"\n        or not is_cloud_model(m)"))'
           USER root
+          RUN python3 -c 'from pathlib import Path; p=Path("/usr/local/lib/python3.12/site-packages/openjarvis/server/routes.py"); s=p.read_text(); old="        if not is_cloud_model(m)"; assert s.count(old)==1; p.write_text(s.replace(old,"        if _engine_key_for_model(engine, m) == \"cloud\"\n        or not is_cloud_model(m)"))'
           ENTRYPOINT ["python3", "-I", "-S", "/usr/share/doc/openjarvis/start.py"]
           CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
           LABEL org.opencontainers.image.source="https://github.com/ReneDj81/unraid-community-apps" \
