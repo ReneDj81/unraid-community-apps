@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>OpenJarvis</Name>
+  <Repository>openjarvis-local:3bc26e6</Repository>
+  <Project>https://github.com/open-jarvis/OpenJarvis</Project>
+  <Support>https://github.com/ReneDj81/unraid-community-apps/issues</Support>
+  <Overview>Experimental local build. Requires a separate Ollama server with a downloaded model and a writable home directory owned by 10001:10001. Set a unique API key. Keep the service on a trusted network.</Overview>
+  <Category>Productivity:</Category>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <Config Name="HTTP port" Target="8000" Default="18080" Mode="tcp" Description="API and frontend" Type="Port" Display="always" Required="true" Mask="false">18080</Config>
+  <Config Name="Persistent home" Target="/home/openjarvis" Default="/mnt/user/appdata/openjarvis" Mode="rw" Description="Prepare with UID and GID 10001 before starting." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/openjarvis</Config>
+  <Config Name="API key" Target="OPENJARVIS_API_KEY" Default="" Mode="" Description="Generate with openssl rand -hex 32. Stored in the local Docker configuration." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Ollama URL" Target="OLLAMA_HOST" Default="" Mode="" Description="Reachable from the container, e.g. http://ollama:11434 on a shared custom network." Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="Engine" Target="OPENJARVIS_ENGINE_DEFAULT" Default="ollama" Mode="" Description="Inference backend" Type="Variable" Display="advanced" Required="true" Mask="false">ollama</Config>
+</Container>
